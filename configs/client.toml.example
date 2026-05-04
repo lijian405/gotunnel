@@ -1,0 +1,29 @@
+[client]
+server_addr = "your.server.com"
+control_port = 7000
+data_port = 7001
+token = "your-secret-token"
+client_id = "my-laptop"
+reconnect_interval_seconds = 5
+max_reconnect_interval_seconds = 60
+heartbeat_interval_seconds = 30
+heartbeat_timeout_seconds = 90
+
+[[tunnel]]
+name = "ssh"
+local_host = "127.0.0.1"
+local_port = 22
+remote_port = 10022
+
+[[tunnel]]
+name = "web"
+local_host = "127.0.0.1"
+local_port = 8080
+remote_port = 18080
+
+[tls]
+enabled = false
+insecure_skip_verify = false
+
+[log]
+level = "info"

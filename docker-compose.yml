@@ -1,0 +1,9 @@
+services:
+  gotunnel-server:
+    build: .
+    ports:
+      - "7000:7000"
+      - "7001:7001"
+      - "7080:7080"
+    volumes:
+      - ./configs/server.toml:/app/server.toml:ro

@@ -1,0 +1,23 @@
+[client]
+server_addr = "182.92.106.222"
+control_port = 7000
+data_port = 7001
+token = "your-secret-token"
+client_id = "my-laptop"
+reconnect_interval_seconds = 5
+max_reconnect_interval_seconds = 60
+heartbeat_interval_seconds = 30
+heartbeat_timeout_seconds = 90
+
+[[tunnel]]
+name = "logsrv"
+local_host = "127.0.0.2"
+local_port = 34561
+remote_port = 34561
+
+[tls]
+enabled = false
+insecure_skip_verify = false
+
+[log]
+level = "debug"

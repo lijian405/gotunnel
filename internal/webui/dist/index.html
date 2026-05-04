@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gotunnel Admin</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://unpkg.com/vue-router@4/dist/vue-router.global.prod.js"></script>
+  <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #0f1419; color: #e7ecf3; }
+    a { color: #6cb6ff; }
+    header { padding: 12px 20px; background: #1a2332; display: flex; gap: 16px; align-items: center; }
+    main { padding: 20px; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid #2a3545; padding: 8px; text-align: left; }
+    .card { background: #1a2332; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    button { cursor: pointer; padding: 6px 12px; border-radius: 6px; border: none; background: #3d6df3; color: #fff; }
+    input { padding: 8px; border-radius: 6px; border: 1px solid #2a3545; background: #0f1419; color: #e7ecf3; width: 240px; }
+    .logs { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; max-height: 420px; overflow: auto; }
+  </style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+const { createApp, ref, computed, onMounted, onUnmounted } = Vue;
+const token = ref(localStorage.getItem('jwt') || '');
+const api = axios.create({ baseURL: '/api' });
+api.interceptors.request.use(cfg => {
+  if (token.value) cfg.headers.Authorization = 'Bearer ' + token.value;
+  return cfg;
+});
+
+const Login = {
+  template: `<div class="card" style="max-width:360px;margin:48px auto;">
+    <h2>登录</h2>
+    <p><input v-model="user" placeholder="用户名" /></p>
+    <p><input type="password" v-model="pass" placeholder="密码" /></p>
+    <p style="color:#f85149" v-if="err">{{ err }}</p>
+    <button @click="submit">登录</button>
+  </div>`,
+  setup() {
+    const user = ref('admin');
+    const pass = ref('');
+    const err = ref('');
+    async function submit() {
+      err.value = '';
+      try {
+        const { data } = await axios.post('/api/auth/login', { username: user.value, password: pass.value });
+        token.value = data.token;
+        localStorage.setItem('jwt', data.token);
+        window.location.hash = '#/';
+      } catch (e) {
+        err.value = e.response?.data?.error || '登录失败';
+      }
+    }
+    return { user, pass, err, submit };
+  }
+};
+
+const Dashboard = {
+  template: `<div>
+    <div class="card"><h3>概览</h3><p>Clients: {{ stats.clients }} | Tunnels: {{ stats.tunnels }} | ActiveConns: {{ stats.active_conns }}</p></div>
+    <div class="card"><h3>流量</h3><p>Up: {{ stats.bytes_up }} Down: {{ stats.bytes_down }}</p></div>
+  </div>`,
+  setup() {
+    const stats = ref({ clients: 0, tunnels: 0, active_conns: 0, bytes_up: 0, bytes_down: 0 });
+    let timer;
+    async function load() {
+      const { data } = await api.get('/stats');
+      stats.value = data;
+    }
+    onMounted(() => { load(); timer = setInterval(load, 3000); });
+    onUnmounted(() => clearInterval(timer));
+    return { stats };
+  }
+};
+
+const Clients = {
+  template: `<div class="card">
+    <h3>Clients</h3>
+    <table><thead><tr><th>ID</th><th>Addr</th><th>Tunnels</th><th></th></tr></thead>
+    <tbody><tr v-for="c in rows" :key="c.client_id">
+      <td>{{ c.client_id }}</td><td>{{ c.remote_addr }}</td><td>{{ c.tunnels?.length }}</td>
+      <td><button @click="kick(c.client_id)">断开</button></td>
+    </tr></tbody></table>
+  </div>`,
+  setup() {
+    const rows = ref([]);
+    async function load() {
+      const { data } = await api.get('/clients');
+      rows.value = data.clients || [];
+    }
+    async function kick(id) {
+      if (!confirm('断开 ' + id + '?')) return;
+      await api.delete('/clients/' + encodeURIComponent(id));
+      load();
+    }
+    let timer;
+    onMounted(() => { load(); timer = setInterval(load, 4000); });
+    onUnmounted(() => clearInterval(timer));
+    return { rows, kick };
+  }
+};
+
+const Tunnels = {
+  template: `<div class="card">
+    <h3>Tunnels</h3>
+    <table><thead><tr><th>ID</th><th>Remote</th><th>Local</th><th>Enabled</th></tr></thead>
+    <tbody><tr v-for="t in rows" :key="t.id">
+      <td>{{ t.id }}</td><td>{{ t.remote_port }}</td><td>{{ t.local_host }}:{{ t.local_port }}</td>
+      <td><button @click="toggle(t)">{{ t.enabled ? '停用' : '启用' }}</button></td>
+    </tr></tbody></table>
+  </div>`,
+  setup() {
+    const rows = ref([]);
+    async function load() {
+      const { data } = await api.get('/tunnels');
+      rows.value = data.tunnels || [];
+    }
+    async function toggle(t) {
+      const i = t.id.indexOf('/');
+      const cid = encodeURIComponent(t.id.slice(0, i));
+      const tn = encodeURIComponent(t.id.slice(i + 1));
+      await api.put('/tunnels/' + cid + '/' + tn + '/status', { enabled: !t.enabled });
+      load();
+    }
+    onMounted(load);
+    return { rows, toggle };
+  }
+};
+
+const Logs = {
+  template: `<div class="card"><h3>日志</h3><div class="logs">{{ text }}</div></div>`,
+  setup() {
+    const text = ref('');
+    let ws;
+    onMounted(() => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      ws = new WebSocket(proto + '://' + location.host + '/ws/logs?token=' + encodeURIComponent(token.value));
+      ws.onmessage = ev => { text.value += ev.data + '\n'; };
+    });
+    onUnmounted(() => ws && ws.close());
+    return { text };
+  }
+};
+
+const Settings = {
+  template: `<div class="card">
+    <h3>设置</h3>
+    <p>Tunnel Token <input v-model="tok" /></p>
+    <button @click="saveTok">更新 Token</button>
+    <p style="margin-top:16px">新密码 <input type="password" v-model="pw" /></p>
+    <button @click="savePw">修改密码</button>
+    <p style="color:#f85149" v-if="msg">{{ msg }}</p>
+  </div>`,
+  setup() {
+    const tok = ref('');
+    const pw = ref('');
+    const msg = ref('');
+    async function saveTok() {
+      await api.put('/settings', { tunnel_token: tok.value });
+      msg.value = 'Token 已更新';
+    }
+    async function savePw() {
+      await api.put('/auth/password', { password: pw.value });
+      msg.value = '密码已更新';
+    }
+    return { tok, pw, msg, saveTok, savePw };
+  }
+};
+
+const routes = [
+  { path: '/login', component: Login },
+  { path: '/', component: Dashboard },
+  { path: '/clients', component: Clients },
+  { path: '/tunnels', component: Tunnels },
+  { path: '/logs', component: Logs },
+  { path: '/settings', component: Settings },
+];
+
+const router = VueRouter.createRouter({
+  history: VueRouter.createWebHashHistory(),
+  routes,
+});
+
+router.beforeEach((to, from, next) => {
+  if (!token.value && to.path !== '/login') return next('/login');
+  next();
+});
+
+const App = {
+  template: `<div>
+    <header v-if="token">
+      <strong>Gotunnel</strong>
+      <router-link to="/">Dashboard</router-link>
+      <router-link to="/clients">Clients</router-link>
+      <router-link to="/tunnels">Tunnels</router-link>
+      <router-link to="/logs">Logs</router-link>
+      <router-link to="/settings">Settings</router-link>
+      <button @click="logout" style="margin-left:auto">退出</button>
+    </header>
+    <main><router-view /></main>
+  </div>`,
+  setup() {
+    function logout() {
+      token.value = '';
+      localStorage.removeItem('jwt');
+      window.location.hash = '#/login';
+    }
+    return { token: computed(() => token.value), logout };
+  }
+};
+
+createApp(App).use(router).mount('#app');
+</script>
+</body>
+</html>

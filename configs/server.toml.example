@@ -1,0 +1,28 @@
+[server]
+bind_addr = "0.0.0.0"
+control_port = 7000
+data_port = 7001
+token = "your-secret-token"
+auth_fail_ban_count = 3
+auth_ban_duration_seconds = 3600
+client_heartbeat_timeout_seconds = 90
+
+[tls]
+enabled = false
+cert_file = "server.crt"
+key_file = "server.key"
+
+[log]
+level = "info"
+file = ""
+
+[web]
+enabled = true
+addr = "127.0.0.1:7080"
+username = "admin"
+password = "changeme"
+jwt_secret = "random-secret-key-change-in-production"
+jwt_expire_seconds = 86400
+tls_enabled = false
+login_max_attempts = 5
+login_lockout_seconds = 600

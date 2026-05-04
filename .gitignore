@@ -1,0 +1,7 @@
+/bin/
+/dist/
+/coverage.out
+*.exe
+.idea/
+web/node_modules/
+web/dist/
