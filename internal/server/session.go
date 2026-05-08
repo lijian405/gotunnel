@@ -130,8 +130,12 @@ func (s *ClientSession) startTunnelAcceptLoop(ctx context.Context, t *registered
 			if ctx.Err() != nil {
 				return
 			}
+			// Transient errors (EMFILE, EINTR, temporary net errors) must not kill
+			// this tunnel forever; scanners on the data port can amplify load and
+			// make Accept fail briefly.
 			log.Debug("tunnel accept error", "err", err)
-			return
+			time.Sleep(100 * time.Millisecond)
+			continue
 		}
 		go s.handleIncomingTunnelConn(ctx, t, c)
 	}
